@@ -1,0 +1,1402 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>健身记录统计工具</title>
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" href="./assets/icon.png">
+    <!-- Supabase JS -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
+    <!-- html2canvas for export -->
+    <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap');
+        
+        body {
+            background-color: #0f172a;
+            color: #f8fafc;
+            font-family: "Microsoft YaHei", "微软雅黑", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            padding-top: env(safe-area-inset-top);
+            padding-bottom: env(safe-area-inset-bottom);
+        }
+        
+        /* Mobile Touch Optimizations */
+        button, select, input {
+            touch-action: manipulation;
+            min-height: 44px; /* Minimum touch target size */
+        }
+
+        /* Prevent iOS zoom on inputs */
+        @media screen and (max-width: 768px) {
+            input, select, textarea {
+                font-size: 16px !important;
+            }
+        }
+        
+        /* Pull-to-refresh style disabled for app-like feel */
+        html {
+            overscroll-behavior-y: contain;
+        }
+        
+        .mono {
+            font-family: "Microsoft YaHei", "微软雅黑", 'JetBrains+Mono', monospace;
+        }
+
+        .neon-border {
+            border: 1px solid #ccff00;
+            box-shadow: 0 0 10px rgba(204, 255, 0, 0.2);
+        }
+
+        .neon-text {
+            color: #ccff00;
+        }
+
+        .bg-dark-card {
+            background-color: #1e293b;
+        }
+
+        .intensity-btn {
+            transition: all 0.2s;
+            cursor: pointer;
+            min-height: 48px; /* Larger touch target for mobile */
+        }
+
+        .intensity-btn:hover {
+            transform: scale(1.1);
+        }
+
+        .intensity-active {
+            outline: 3px solid white;
+            z-index: 10;
+        }
+
+        /* 隐藏滚动条但保留功能 */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* 日历限制样式提示 */
+        input[type="date"]::-webkit-calendar-picker-indicator {
+            filter: invert(1);
+        }
+
+        @keyframes bounce-in {
+            0% { transform: scale(0.3); opacity: 0; }
+            50% { transform: scale(1.05); opacity: 1; }
+            70% { transform: scale(0.9); }
+            100% { transform: scale(1); }
+        }
+        .animate-success {
+            animation: bounce-in 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+    </style>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        neon: '#ccff00',
+                        easy: '#ADD8E6',
+                        moderate: '#00CED1',
+                        hard: '#8A2BE2',
+                        extreme: '#4B0082',
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="min-h-screen pb-20">
+
+    <!-- Navigation -->
+    <nav class="fixed bottom-0 left-0 right-0 bg-slate-900/90 backdrop-blur-md border-t border-slate-800 flex justify-around py-3 z-50 pb-[env(safe-area-inset-bottom)]">
+        <button onclick="switchTab('input')" class="flex flex-col items-center gap-1 nav-btn active" id="btn-input">
+            <i data-lucide="plus-circle" class="w-6 h-6 text-slate-400"></i>
+            <span class="text-xs text-slate-400">记录</span>
+        </button>
+        <button onclick="switchTab('dashboard')" class="flex flex-col items-center gap-1 nav-btn" id="btn-dashboard">
+            <i data-lucide="bar-chart-3" class="w-6 h-6 text-slate-400"></i>
+            <span class="text-xs text-slate-400">报表</span>
+        </button>
+        <button onclick="switchTab('data')" class="flex flex-col items-center gap-1 nav-btn" id="btn-data">
+            <i data-lucide="database" class="w-6 h-6 text-slate-400"></i>
+            <span class="text-xs text-slate-400">汇总</span>
+        </button>
+        <button onclick="switchTab('settings')" class="flex flex-col items-center gap-1 nav-btn" id="btn-settings">
+            <i data-lucide="settings" class="w-6 h-6 text-slate-400"></i>
+            <span class="text-xs text-slate-400">设置</span>
+        </button>
+    </nav>
+
+    <!-- Success Toast -->
+    <div id="success-toast" class="fixed top-6 left-0 right-0 flex items-center justify-center z-[200] hidden pointer-events-none pt-[env(safe-area-inset-top)]">
+        <div class="bg-neon text-black px-6 py-3 rounded-full font-bold shadow-2xl flex items-center gap-3 animate-success text-sm">
+            <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+            <span>记录已成功保存！</span>
+        </div>
+    </div>
+
+    <!-- Content Sections -->
+    <main class="max-w-4xl mx-auto p-4 md:p-6 pb-24 md:pb-20">
+        
+        <!-- Tab 1: Input -->
+        <section id="tab-input" class="tab-content">
+            <header class="mb-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                <div>
+                    <h1 class="text-3xl font-bold neon-text">记录运动</h1>
+                    <p class="text-slate-400">记录每一次的汗水与努力</p>
+                </div>
+                <button onclick="fetchCloudData(true)" class="w-full md:w-auto bg-slate-800 text-slate-300 px-4 py-3 md:py-2 rounded-xl text-sm font-bold flex items-center justify-center gap-2 hover:bg-slate-700 transition-all border border-slate-700 active:scale-95">
+                    <i data-lucide="cloud-download" class="w-4 h-4"></i> 获取云端数据
+                </button>
+            </header>
+
+            <form id="exercise-form" class="space-y-6 bg-dark-card p-6 rounded-2xl shadow-xl">
+                <!-- Date -->
+                <div>
+                    <label class="block text-sm font-medium mb-2">运动时间</label>
+                    <input type="date" id="date" required 
+                           min="2026-01-01" max="2028-12-31"
+                           class="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 focus:outline-none focus:border-neon">
+                </div>
+
+                <!-- Exercise Name -->
+                <div>
+                    <label class="block text-sm font-medium mb-2">运动名称</label>
+                    <select id="exercise-name" onchange="updateExerciseType()" required
+                            class="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 focus:outline-none focus:border-neon appearance-none">
+                        <option value="" disabled selected>请选择运动名称</option>
+                    </select>
+                </div>
+
+                <!-- Exercise Type (Auto) -->
+                <div>
+                    <label class="block text-sm font-medium mb-2">运动类型</label>
+                    <input type="text" id="exercise-type" readonly
+                           class="w-full bg-slate-700 border border-slate-600 rounded-lg px-4 py-3 text-slate-300 cursor-not-allowed">
+                </div>
+
+                <!-- Duration -->
+                <div>
+                    <label class="block text-sm font-medium mb-2">运动时长</label>
+                    <select id="duration" required
+                            class="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 focus:outline-none focus:border-neon">
+                        <!-- JS will populate -->
+                    </select>
+                </div>
+
+                <!-- Heart Rate -->
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium mb-2">平均心率 (BPM)</label>
+                        <div class="relative">
+                            <input type="number" id="avg-heart-rate" min="40" max="220" step="1"
+                                   class="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 focus:outline-none focus:border-neon">
+                            <span class="absolute right-4 top-3.5 text-slate-500 text-xs">BPM</span>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-2">最高心率 (BPM)</label>
+                        <div class="relative">
+                            <input type="number" id="max-heart-rate" min="40" max="220" step="1"
+                                   class="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 focus:outline-none focus:border-neon">
+                            <span class="absolute right-4 top-3.5 text-slate-500 text-xs">BPM</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Calories -->
+                <div>
+                    <label class="block text-sm font-medium mb-2">运动消耗 (kcal)</label>
+                    <div class="relative">
+                        <input type="number" id="calories" required min="1" step="1"
+                               class="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 focus:outline-none focus:border-neon">
+                        <span class="absolute right-4 top-3.5 text-slate-500">kcal</span>
+                    </div>
+                </div>
+
+                <!-- Intensity -->
+                <div>
+                    <label class="block text-sm font-medium mb-2">运动难度评价</label>
+                    <div class="flex gap-1.5 mb-3 overflow-x-auto pb-2 no-scrollbar" id="intensity-container">
+                        <!-- Intensity blocks 1-10 -->
+                    </div>
+                    <div id="intensity-label" class="text-center font-bold text-lg h-8">请选择难度</div>
+                    <input type="hidden" id="intensity-value" required>
+                </div>
+
+                <button type="submit" class="w-full bg-neon text-black font-bold py-4 rounded-xl hover:opacity-90 transition-all active:scale-95 flex items-center justify-center gap-2">
+                    <i data-lucide="save" class="w-5 h-5"></i> 保存记录
+                </button>
+            </form>
+        </section>
+
+        <!-- Tab 2: Dashboard -->
+        <section id="tab-dashboard" class="tab-content hidden">
+            <header class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
+                <div>
+                    <h1 class="text-3xl font-bold neon-text">运动报表分析</h1>
+                    <p class="text-slate-400">STRUCTURE & REASONABLE ANALYSIS</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-3">
+                    <div class="flex items-center gap-2 bg-slate-800 p-2 rounded-xl border border-slate-700">
+                        <div class="flex flex-col">
+                            <span class="text-[10px] text-slate-500 uppercase px-1">开始时间</span>
+                            <input type="date" id="report-start" onchange="updateDashboard()" min="2026-01-01" max="2028-12-31" class="bg-transparent text-sm outline-none px-1">
+                        </div>
+                        <div class="h-8 w-[1px] bg-slate-700 mx-1"></div>
+                        <div class="flex flex-col">
+                            <span class="text-[10px] text-slate-500 uppercase px-1">结束时间</span>
+                            <input type="date" id="report-end" onchange="updateDashboard()" min="2026-01-01" max="2028-12-31" class="bg-transparent text-sm outline-none px-1">
+                        </div>
+                    </div>
+                    <button onclick="exportDashboard()" class="bg-neon text-black px-4 py-3 rounded-xl text-sm font-bold flex items-center gap-2 hover:opacity-90 transition-all shadow-lg shadow-neon/10">
+                        <i data-lucide="share-2" class="w-4 h-4"></i> 导出报告图片
+                    </button>
+                </div>
+            </header>
+
+            <div id="dashboard-content" class="space-y-8 pb-10 bg-[#0f172a] rounded-3xl p-4">
+                <!-- Export Header -->
+                <div class="text-center py-8 border-b border-slate-800/50 mb-6">
+                    <h2 class="text-4xl font-bold neon-text mb-3" style="font-family: 'Microsoft YaHei', '微软雅黑';">运动报表分析</h2>
+                    <div class="inline-flex items-center gap-4 bg-slate-900/80 px-6 py-2 rounded-full border border-slate-800">
+                        <span id="display-start-date" class="text-slate-300 font-bold tracking-wider">2026-01-01</span>
+                        <span class="text-slate-600 font-bold px-2 text-xl" style="font-family: 'Microsoft YaHei', '微软雅黑'; line-height: 1;">至</span>
+                        <span id="display-end-date" class="text-slate-300 font-bold tracking-wider">2026-01-07</span>
+                    </div>
+                </div>
+
+                <!-- Cluster 1: Duration Stats -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div class="bg-dark-card p-6 rounded-3xl border border-slate-800 flex items-center gap-4 shadow-lg shadow-black/20">
+                        <div class="w-14 h-14 rounded-2xl bg-neon/10 flex items-center justify-center flex-shrink-0">
+                            <i data-lucide="timer" class="w-8 h-8 neon-text"></i>
+                        </div>
+                        <div class="flex flex-col">
+                            <p class="text-slate-500 text-xs uppercase tracking-tighter mb-1" style="font-family: 'Microsoft YaHei', '微软雅黑';">总运动时长</p>
+                            <div class="flex items-end gap-1.5 leading-none">
+                                <span id="c1-total-min" class="text-3xl font-bold neon-text leading-none">0</span>
+                                <span class="text-slate-500 text-xs pb-0.5" style="font-family: 'Microsoft YaHei', '微软雅黑';">min</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-dark-card p-6 rounded-3xl border border-slate-800 flex items-center gap-4 shadow-lg shadow-black/20">
+                        <div class="w-14 h-14 rounded-2xl bg-blue-500/10 flex items-center justify-center flex-shrink-0">
+                            <i data-lucide="wind" class="w-8 h-8 text-blue-400"></i>
+                        </div>
+                        <div class="flex flex-col">
+                            <p class="text-slate-500 text-xs uppercase tracking-tighter mb-1" style="font-family: 'Microsoft YaHei', '微软雅黑';">有氧运动时长</p>
+                            <div class="flex items-end gap-1.5 leading-none">
+                                <span id="c1-cardio-min" class="text-3xl font-bold text-blue-400 leading-none">0</span>
+                                <span class="text-slate-500 text-xs pb-0.5" style="font-family: 'Microsoft YaHei', '微软雅黑';">min</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-dark-card p-6 rounded-3xl border border-slate-800 flex items-center gap-4 shadow-lg shadow-black/20">
+                        <div class="w-14 h-14 rounded-2xl bg-purple-500/10 flex items-center justify-center flex-shrink-0">
+                            <i data-lucide="dumbbell" class="w-8 h-8 text-purple-400"></i>
+                        </div>
+                        <div class="flex flex-col">
+                            <p class="text-slate-500 text-xs uppercase tracking-tighter mb-1" style="font-family: 'Microsoft YaHei', '微软雅黑';">力量训练时长</p>
+                            <div class="flex items-end gap-1.5 leading-none">
+                                <span id="c1-strength-min" class="text-3xl font-bold text-purple-400 leading-none">0</span>
+                                <span class="text-slate-500 text-xs pb-0.5" style="font-family: 'Microsoft YaHei', '微软雅黑';">min</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Cluster 2: Cardio vs Strength Comparison -->
+                <div class="bg-dark-card p-8 rounded-[2rem] border border-slate-800 space-y-10">
+                    <h3 class="text-lg font-bold flex items-center gap-2 mb-4">
+                        <span class="w-1.5 h-6 bg-neon rounded-full"></span>
+                        运动内容概览
+                    </h3>
+                    
+                    <div class="grid grid-cols-1 gap-12">
+                        <!-- Counts Row -->
+                        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                            <div class="lg:col-span-3">
+                                <h4 class="text-sm text-slate-400 font-medium mb-1">运动次数 (Count)</h4>
+                                <div class="text-2xl font-bold" id="c2-count-total">0 次</div>
+                            </div>
+                            <div class="lg:col-span-6 h-32">
+                                <canvas id="c2-chart-count-bar"></canvas>
+                            </div>
+                            <div class="lg:col-span-3 h-32">
+                                <canvas id="c2-chart-count-pie"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- Duration Row -->
+                        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center border-t border-slate-800 pt-8">
+                            <div class="lg:col-span-3">
+                                <h4 class="text-sm text-slate-400 font-medium mb-1">运动时长 (Duration)</h4>
+                                <div class="text-2xl font-bold" id="c2-dur-total">0 min</div>
+                            </div>
+                            <div class="lg:col-span-6 h-32">
+                                <canvas id="c2-chart-dur-bar"></canvas>
+                            </div>
+                            <div class="lg:col-span-3 h-32">
+                                <canvas id="c2-chart-dur-pie"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- Calories Row -->
+                        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center border-t border-slate-800 pt-8">
+                            <div class="lg:col-span-3">
+                                <h4 class="text-sm text-slate-400 font-medium mb-1">消耗热量 (Calories)</h4>
+                                <div class="text-2xl font-bold" id="c2-cal-total">0 kcal</div>
+                            </div>
+                            <div class="lg:col-span-6 h-32">
+                                <canvas id="c2-chart-cal-bar"></canvas>
+                            </div>
+                            <div class="lg:col-span-3 h-32">
+                                <canvas id="c2-chart-cal-pie"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Heart Rate KPIs -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-8">
+                        <div class="bg-slate-900/50 p-6 rounded-2xl border border-slate-800">
+                            <div class="flex items-center gap-2 mb-4">
+                                <i data-lucide="heart" class="w-4 h-4 text-blue-400"></i>
+                                <span class="text-sm font-bold text-blue-400">有氧训练心率</span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <p class="text-[10px] text-slate-500 uppercase">平均心率 (平均值)</p>
+                                    <div class="text-xl font-bold mono" id="c2-cardio-avg-hr">--</div>
+                                </div>
+                                <div>
+                                    <p class="text-[10px] text-slate-500 uppercase">最高心率 (最大值)</p>
+                                    <div class="text-xl font-bold mono" id="c2-cardio-max-hr">--</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="bg-slate-900/50 p-6 rounded-2xl border border-slate-800">
+                            <div class="flex items-center gap-2 mb-4">
+                                <i data-lucide="heart" class="w-4 h-4 text-purple-400"></i>
+                                <span class="text-sm font-bold text-purple-400">力量训练心率</span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <p class="text-[10px] text-slate-500 uppercase">平均心率 (平均值)</p>
+                                    <div class="text-xl font-bold mono" id="c2-strength-avg-hr">--</div>
+                                </div>
+                                <div>
+                                    <p class="text-[10px] text-slate-500 uppercase">最高心率 (最大值)</p>
+                                    <div class="text-xl font-bold mono" id="c2-strength-max-hr">--</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Cluster 3: Consistency -->
+                <div class="bg-dark-card p-8 rounded-[2rem] border border-slate-800">
+                    <h3 class="text-lg font-bold flex items-center gap-2 mb-6">
+                        <span class="w-1.5 h-6 bg-neon rounded-full"></span>
+                        出勤分析
+                    </h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
+                        <div class="flex items-center gap-4 bg-slate-900/50 p-6 rounded-2xl">
+                            <div class="w-12 h-12 rounded-full bg-slate-800 flex items-center justify-center">
+                                <i data-lucide="calendar-days" class="w-6 h-6 text-slate-400"></i>
+                            </div>
+                            <div>
+                                <p class="text-xs text-slate-500 uppercase">统计时段天数</p>
+                                <div class="text-2xl font-bold mono" id="c3-period-days">0 天</div>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-4 bg-neon/5 p-6 rounded-2xl border border-neon/10">
+                            <div class="w-12 h-12 rounded-full bg-neon/10 flex items-center justify-center">
+                                <i data-lucide="check-circle-2" class="w-6 h-6 neon-text"></i>
+                            </div>
+                            <div>
+                                <p class="text-xs text-slate-500 uppercase">实际出勤天数</p>
+                                <div class="text-2xl font-bold mono neon-text" id="c3-train-days">0 天</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="consistency-dots" class="flex flex-wrap gap-2 justify-start p-2">
+                        <!-- JS dots -->
+                    </div>
+                    <div class="flex gap-4 mt-4 text-[10px] text-slate-500 justify-end">
+                        <div class="flex items-center gap-1"><div class="w-2 h-2 rounded-full border border-slate-700"></div> 未训练</div>
+                        <div class="flex items-center gap-1"><div class="w-2 h-2 rounded-full bg-neon"></div> 已训练</div>
+                    </div>
+                </div>
+
+                <!-- Cluster 4: Exercise Specifics -->
+                <div class="bg-dark-card p-8 rounded-[2rem] border border-slate-800">
+                    <h3 class="text-lg font-bold flex items-center gap-2 mb-8">
+                        <span class="w-1.5 h-6 bg-neon rounded-full"></span>
+                        运动分布
+                    </h3>
+                    <div class="grid grid-cols-1 gap-12">
+                        <div>
+                            <p class="text-xs font-bold uppercase text-slate-500 mb-4 ml-1">次数统计</p>
+                            <div class="h-[300px]"><canvas id="c4-chart-count"></canvas></div>
+                        </div>
+                        <div>
+                            <p class="text-xs font-bold uppercase text-slate-500 mb-4 ml-1">时长统计 (min)</p>
+                            <div class="h-[300px]"><canvas id="c4-chart-dur"></canvas></div>
+                        </div>
+                        <div>
+                            <p class="text-xs font-bold uppercase text-slate-500 mb-4 ml-1">消耗统计 (kcal)</p>
+                            <div class="h-[300px]"><canvas id="c4-chart-cal"></canvas></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Cluster 5: Intensity Dashboard -->
+                <div class="space-y-8">
+                    <!-- Cardio Intensity -->
+                    <div class="bg-dark-card p-8 rounded-[2rem] border border-slate-800">
+                        <h3 class="text-lg font-bold flex items-center gap-2 mb-8">
+                            <span class="w-1.5 h-6 bg-blue-400 rounded-full"></span>
+                            有氧训练难度情况分析
+                        </h3>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                            <div class="h-[250px]">
+                                <p class="text-[10px] font-bold uppercase text-slate-500 mb-2 ml-1 text-center">运动次数</p>
+                                <canvas id="c5-cardio-chart-count"></canvas>
+                            </div>
+                            <div class="h-[250px]">
+                                <p class="text-[10px] font-bold uppercase text-slate-500 mb-2 ml-1 text-center">运动时长 (min)</p>
+                                <canvas id="c5-cardio-chart-dur"></canvas>
+                            </div>
+                            <div class="h-[250px]">
+                                <p class="text-[10px] font-bold uppercase text-slate-500 mb-2 ml-1 text-center">运动消耗 (kcal)</p>
+                                <canvas id="c5-cardio-chart-cal"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Strength Intensity -->
+                    <div class="bg-dark-card p-8 rounded-[2rem] border border-slate-800">
+                        <h3 class="text-lg font-bold flex items-center gap-2 mb-8">
+                            <span class="w-1.5 h-6 bg-purple-400 rounded-full"></span>
+                            力量训练难度情况分析
+                        </h3>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                            <div class="h-[250px]">
+                                <p class="text-[10px] font-bold uppercase text-slate-500 mb-2 ml-1 text-center">运动次数</p>
+                                <canvas id="c5-strength-chart-count"></canvas>
+                            </div>
+                            <div class="h-[250px]">
+                                <p class="text-[10px] font-bold uppercase text-slate-500 mb-2 ml-1 text-center">运动时长 (min)</p>
+                                <canvas id="c5-strength-chart-dur"></canvas>
+                            </div>
+                            <div class="h-[250px]">
+                                <p class="text-[10px] font-bold uppercase text-slate-500 mb-2 ml-1 text-center">运动消耗 (kcal)</p>
+                                <canvas id="c5-strength-chart-cal"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Tab 3: Data Management -->
+        <section id="tab-data" class="tab-content hidden">
+            <header class="flex justify-between items-center mb-6">
+                <div>
+                    <h1 class="text-3xl font-bold neon-text">记录汇总</h1>
+                    <p class="text-slate-400">管理您的所有原始数据</p>
+                </div>
+                <button onclick="exportToExcel()" class="bg-green-700 px-4 py-2 rounded-lg text-sm flex items-center gap-2 hover:bg-green-600">
+                    <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> 导出 Excel
+                </button>
+            </header>
+
+            <div class="mb-6 relative">
+                <i data-lucide="search" class="absolute left-3 top-3 w-5 h-5 text-slate-500"></i>
+                <input type="text" id="data-search" oninput="renderDataTable()" placeholder="搜索运动名称..."
+                       class="w-full bg-slate-800 border border-slate-700 rounded-xl pl-10 pr-4 py-3 focus:outline-none focus:border-neon">
+            </div>
+
+            <div class="bg-dark-card rounded-2xl overflow-hidden shadow-xl overflow-x-auto -mx-4 md:mx-0 rounded-none md:rounded-2xl">
+                <table class="w-full text-left text-sm border-collapse min-w-[600px]">
+                    <thead class="bg-slate-800 text-slate-400">
+                        <tr>
+                            <th class="px-4 py-3 font-medium">日期</th>
+                            <th class="px-4 py-3 font-medium">名称</th>
+                            <th class="px-4 py-3 font-medium">类型</th>
+                            <th class="px-4 py-3 font-medium">时长</th>
+                            <th class="px-4 py-3 font-medium">心率</th>
+                            <th class="px-4 py-3 font-medium">消耗</th>
+                            <th class="px-4 py-3 font-medium">难度</th>
+                            <th class="px-4 py-3 font-medium text-center">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="data-table-body">
+                        <!-- JS will populate -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Tab 4: Settings -->
+        <section id="tab-settings" class="tab-content hidden">
+            <header class="mb-8">
+                <h1 class="text-3xl font-bold neon-text">系统设置</h1>
+                <p class="text-slate-400">维护您的运动项目清单</p>
+            </header>
+
+            <div class="space-y-8">
+                <!-- Add New Exercise -->
+                <div class="bg-dark-card p-6 rounded-2xl border border-slate-800">
+                    <h3 class="text-lg font-bold mb-4 flex items-center gap-2">
+                        <i data-lucide="plus-circle" class="w-5 h-5 neon-text"></i>
+                        新增运动项目
+                    </h3>
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                        <input type="text" id="new-exercise-name" placeholder="运动名称 (如: 动感单车)" 
+                               class="bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 focus:outline-none focus:border-neon text-sm">
+                        <select id="new-exercise-type" class="bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 focus:outline-none focus:border-neon text-sm">
+                            <option value="有氧训练">有氧训练</option>
+                            <option value="力量训练">力量训练</option>
+                            <option value="其他">其他</option>
+                        </select>
+                        <div class="relative">
+                            <input type="number" id="new-exercise-duration" placeholder="默认时长" min="5" max="300" step="5"
+                                   class="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 focus:outline-none focus:border-neon text-sm">
+                            <span class="absolute right-3 top-2 text-slate-500 text-xs">min</span>
+                        </div>
+                        <button onclick="addExercise()" class="bg-neon text-black font-bold py-3 rounded-lg hover:opacity-90 transition-all active:scale-95 text-sm min-h-[44px]">
+                            确认添加
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Cloud Sync -->
+                <!-- Removed as per new requirement -->
+
+                <!-- Exercise List -->
+                <div class="bg-dark-card rounded-2xl border border-slate-800 overflow-hidden">
+                    <table class="w-full text-left text-sm">
+                        <thead class="bg-slate-800 text-slate-400">
+                            <tr>
+                                <th class="px-6 py-3">运动名称</th>
+                                <th class="px-6 py-3">所属类型</th>
+                                <th class="px-6 py-3">默认时长</th>
+                                <th class="px-6 py-3 text-right">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="exercise-list-body">
+                            <!-- JS will populate -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Modal for Edit -->
+    <div id="edit-modal" class="fixed inset-0 bg-black/80 hidden z-[100] flex items-center justify-center p-4">
+        <div class="bg-dark-card w-full max-w-lg rounded-2xl p-6 relative">
+            <button onclick="closeEditModal()" class="absolute right-4 top-4 text-slate-400 hover:text-white">
+                <i data-lucide="x" class="w-6 h-6"></i>
+            </button>
+            <h2 class="text-xl font-bold mb-6">修改记录</h2>
+            <div id="edit-form-container"></div>
+        </div>
+    </div>
+
+    <script>
+        // Set global Chart.js defaults
+        Chart.register(ChartDataLabels);
+        Chart.defaults.font.family = "'Microsoft YaHei', '微软雅黑', sans-serif";
+        Chart.defaults.color = '#94a3b8';
+        
+        // Global plugin defaults
+        Chart.defaults.set('plugins.datalabels', {
+            color: '#f8fafc',
+            anchor: 'end',
+            align: 'end',
+            offset: 4,
+            font: {
+                weight: 'bold',
+                size: 11
+            },
+            formatter: (value) => {
+                if (typeof value === 'number') {
+                    return value.toLocaleString();
+                }
+                return value;
+            }
+        });
+
+        // --- Data & Initialization ---
+        let records = JSON.parse(localStorage.getItem('fitness_records') || '[]');
+        let charts = {};
+
+        const DEFAULT_EXERCISES = {
+            'BODYCOMBAT': { type: '有氧训练', duration: 50 }, 
+            'BODYPUMP': { type: '有氧训练', duration: 50 }, 
+            'Muscle Growth': { type: '有氧训练', duration: 45 },
+            'Grit Strength': { type: '有氧训练', duration: 30 }, 
+            'Grit Cardio': { type: '有氧训练', duration: 30 }, 
+            'Fat Burner': { type: '有氧训练', duration: 45 },
+            '爬坡': { type: '有氧训练', duration: 45 }, 
+            '散步': { type: '有氧训练', duration: 30 }, 
+            '臀腿训练': { type: '力量训练', duration: 45 },
+            '背部训练': { type: '力量训练', duration: 45 }, 
+            '胸部训练': { type: '力量训练', duration: 45 }, 
+            '核心训练': { type: '力量训练', duration: 45 },
+            '肩部训练': { type: '力量训练', duration: 45 }, 
+            '手臂训练': { type: '力量训练', duration: 45 }, 
+            '其他': { type: '其他', duration: 45 }
+        };
+
+        let rawExerciseMap = JSON.parse(localStorage.getItem('fitness_exercises')) || DEFAULT_EXERCISES;
+        
+        // Data Migration: handle old string-only format and apply new duration rules
+        let exerciseMap = {};
+        Object.entries(rawExerciseMap).forEach(([name, data]) => {
+            let type, duration;
+            if (typeof data === 'string') {
+                type = data;
+                duration = 45;
+            } else {
+                type = data.type;
+                duration = data.duration;
+            }
+
+            // Apply specific rules from user
+            if (type === '力量训练') {
+                duration = 45;
+            }
+            if (name === 'BODYCOMBAT' || name === 'BODYPUMP') {
+                duration = 50;
+            }
+
+            exerciseMap[name] = { type, duration };
+        });
+        localStorage.setItem('fitness_exercises', JSON.stringify(exerciseMap));
+
+        const INTENSITY_CONFIG = [
+            { range: [1, 3], label: '容易', color: '#ADD8E6' },
+            { range: [4, 6], label: '适中', color: '#00CED1' },
+            { range: [7, 9], label: '较难', color: '#8A2BE2' },
+            { range: [10, 10], label: '极限', color: '#4B0082' }
+        ];
+
+        // --- Cloud Sync Logic (JSONBin) ---
+        const JSONBIN_MASTER_KEY = '$2a$10$Ie1qeDa4y4TsH8SbTgdZdeFxgfERhZexrUBzq9ETjSugsN5d15Shy';
+        const JSONBIN_BIN_ID = '698ca501ae596e708f22e83b';
+
+        async function fetchCloudData(isManual = false) {
+            const btn = isManual ? event.currentTarget : null;
+            const originalText = btn ? btn.innerHTML : '';
+            
+            if (btn) {
+                btn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> 获取中...';
+                lucide.createIcons();
+                btn.disabled = true;
+            }
+
+            try {
+                const url = `https://api.jsonbin.io/v3/b/${JSONBIN_BIN_ID}`;
+                const response = await fetch(url, {
+                    method: 'GET',
+                    headers: {
+                        'X-Master-Key': JSONBIN_MASTER_KEY
+                    }
+                });
+
+                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                
+                const json = await response.json();
+                const data = json.record;
+
+                if (!data) throw new Error('云端无数据');
+
+                records = data.records || [];
+                exerciseMap = data.exercises || DEFAULT_EXERCISES;
+                
+                saveRecords();
+                saveExercises();
+                
+                renderDataTable();
+                updateDashboard();
+                renderExerciseList();
+                populateExerciseDropdown();
+                updateExerciseType();
+
+                if (isManual) {
+                    showToast('云端数据获取成功！', 'success');
+                }
+            } catch (err) {
+                console.error(err);
+                if (isManual) {
+                    showToast('获取失败: ' + err.message, 'error');
+                }
+            } finally {
+                if (btn) {
+                    btn.innerHTML = originalText;
+                    btn.disabled = false;
+                    lucide.createIcons();
+                }
+            }
+        }
+
+        async function pushCloudData() {
+            try {
+                const url = `https://api.jsonbin.io/v3/b/${JSONBIN_BIN_ID}`;
+                const payload = {
+                    records: records,
+                    exercises: exerciseMap,
+                    lastUpdated: new Date().toISOString()
+                };
+
+                const response = await fetch(url, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Master-Key': JSONBIN_MASTER_KEY
+                    },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) throw new Error(`Sync failed: ${response.status}`);
+                console.log('Cloud sync successful');
+            } catch (err) {
+                console.error('Cloud sync error:', err);
+                showToast('云端同步失败，请检查网络', 'error');
+            }
+        }
+
+        function showToast(msg, type = 'success') {
+            const toast = document.getElementById('success-toast');
+            const icon = toast.querySelector('i');
+            const span = toast.querySelector('span');
+            const div = toast.querySelector('div');
+            
+            if (type === 'error') {
+                div.classList.remove('bg-neon', 'text-black');
+                div.classList.add('bg-red-600', 'text-white');
+                icon.setAttribute('data-lucide', 'alert-circle');
+            } else {
+                div.classList.add('bg-neon', 'text-black');
+                div.classList.remove('bg-red-600', 'text-white');
+                icon.setAttribute('data-lucide', 'check-circle-2');
+            }
+            
+            span.textContent = msg;
+            lucide.createIcons();
+            
+            toast.classList.remove('hidden');
+            setTimeout(() => toast.classList.add('hidden'), 2000);
+        }
+
+        // --- Core Functions ---
+
+        function init() {
+            lucide.createIcons();
+            // initCloud(); // Removed
+            fetchCloudData(false); // Auto-fetch on load
+            populateDurationOptions();
+            createIntensityBlocks();
+            populateExerciseDropdown(); 
+            updateExerciseType();
+            
+            const today = new Date();
+            const lastWeek = new Date();
+            lastWeek.setDate(today.getDate() - 7);
+            
+            const formatDate = (d) => {
+                let month = '' + (d.getMonth() + 1), day = '' + d.getDate(), year = d.getFullYear();
+                if (month.length < 2) month = '0' + month;
+                if (day.length < 2) day = '0' + day;
+                return [year, month, day].join('-');
+            };
+
+            const inputDate = document.getElementById('date');
+            const reportStart = document.getElementById('report-start');
+            const reportEnd = document.getElementById('report-end');
+
+            inputDate.value = formatDate(today) < '2026-01-01' ? '2026-01-01' : (formatDate(today) > '2028-12-31' ? '2028-12-31' : formatDate(today));
+            reportStart.value = formatDate(lastWeek) < '2026-01-01' ? '2026-01-01' : formatDate(lastWeek);
+            reportEnd.value = formatDate(today) > '2028-12-31' ? '2028-12-31' : formatDate(today);
+
+            switchTab('input');
+        }
+
+        function populateDurationOptions() {
+            const select = document.getElementById('duration');
+            select.innerHTML = ''; // Clear existing
+            for (let i = 30; i <= 90; i += 5) {
+                const opt = document.createElement('option');
+                opt.value = i;
+                opt.textContent = `${i} min`;
+                if (i === 45) opt.selected = true;
+                select.appendChild(opt);
+            }
+        }
+
+        function populateExerciseDropdown() {
+            const select = document.getElementById('exercise-name');
+            const currentValue = select.value;
+            select.innerHTML = '<option value="" disabled selected>请选择运动名称</option>';
+            Object.keys(exerciseMap).forEach(name => {
+                const opt = document.createElement('option');
+                opt.value = name;
+                opt.textContent = name;
+                if (name === currentValue) opt.selected = true;
+                select.appendChild(opt);
+            });
+        }
+
+        function createIntensityBlocks() {
+            const container = document.getElementById('intensity-container');
+            container.innerHTML = '';
+            for (let i = 1; i <= 10; i++) {
+                const btn = document.createElement('div');
+                btn.className = 'intensity-btn flex-1 h-12 rounded-md flex items-center justify-center font-bold text-xs cursor-pointer';
+                btn.textContent = i;
+                const conf = INTENSITY_CONFIG.find(c => i >= c.range[0] && i <= c.range[1]);
+                btn.style.backgroundColor = conf.color;
+                btn.onclick = () => selectIntensity(i);
+                container.appendChild(btn);
+            }
+        }
+
+        function selectIntensity(val) {
+            if (val === null) {
+                document.getElementById('intensity-value').value = '';
+                document.querySelectorAll('.intensity-btn').forEach(b => b.classList.remove('intensity-active'));
+                return;
+            }
+            document.getElementById('intensity-value').value = val;
+            const labelEl = document.getElementById('intensity-label');
+            const conf = INTENSITY_CONFIG.find(c => val >= c.range[0] && val <= c.range[1]);
+            labelEl.textContent = conf.label;
+            labelEl.style.color = conf.color;
+            document.querySelectorAll('.intensity-btn').forEach((b, idx) => {
+                b.classList.toggle('intensity-active', idx + 1 === val);
+            });
+        }
+
+        function updateExerciseType() {
+            const name = document.getElementById('exercise-name').value;
+            const data = exerciseMap[name] || {};
+            document.getElementById('exercise-type').value = data.type || '';
+            
+            // Set default duration if available
+            if (data.duration) {
+                const durationSelect = document.getElementById('duration');
+                // Check if the duration is already an option, if not add it temporarily
+                let found = false;
+                for (let i = 0; i < durationSelect.options.length; i++) {
+                    if (parseInt(durationSelect.options[i].value) === data.duration) {
+                        durationSelect.selectedIndex = i;
+                        found = true;
+                        break;
+                    }
+                }
+                
+                if (!found) {
+                    const opt = document.createElement('option');
+                    opt.value = data.duration;
+                    opt.textContent = `${data.duration} min`;
+                    durationSelect.add(opt);
+                    durationSelect.value = data.duration;
+                }
+            }
+        }
+
+        function switchTab(tab) {
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+            document.getElementById(`tab-${tab}`).classList.remove('hidden');
+            
+            document.querySelectorAll('.nav-btn').forEach(b => {
+                const icon = b.querySelector('i');
+                const span = b.querySelector('span');
+                if (icon) {
+                    icon.classList.remove('text-neon');
+                    icon.classList.add('text-slate-400');
+                }
+                if (span) {
+                    span.classList.remove('text-neon');
+                    span.classList.add('text-slate-400');
+                }
+            });
+            const activeBtn = document.getElementById(`btn-${tab}`);
+            const icon = activeBtn.querySelector('i');
+            const span = activeBtn.querySelector('span');
+            if (icon) {
+                icon.classList.add('text-neon');
+                icon.classList.remove('text-slate-400');
+            }
+            if (span) {
+                span.classList.add('text-neon');
+                span.classList.remove('text-slate-400');
+            }
+
+            if (tab === 'dashboard') updateDashboard();
+            if (tab === 'data') renderDataTable();
+            if (tab === 'settings') renderExerciseList();
+        }
+
+        // --- Settings Logic ---
+        function renderExerciseList() {
+            const tbody = document.getElementById('exercise-list-body');
+            tbody.innerHTML = '';
+            Object.entries(exerciseMap).forEach(([name, data]) => {
+                const type = data.type;
+                const dur = data.duration || '--';
+                const tr = document.createElement('tr');
+                tr.className = 'border-b border-slate-800 hover:bg-slate-800/30 transition-all';
+                tr.innerHTML = `
+                    <td class="px-6 py-4 font-bold">${name}</td>
+                    <td class="px-6 py-4">
+                        <span class="px-2 py-1 rounded text-[10px] uppercase font-bold ${
+                            type === '有氧训练' ? 'bg-blue-500/20 text-blue-400' : 
+                            (type === '力量训练' ? 'bg-purple-500/20 text-purple-400' : 'bg-slate-500/20 text-slate-400')
+                        }">${type}</span>
+                    </td>
+                    <td class="px-6 py-4 mono text-slate-400">${dur} min</td>
+                    <td class="px-6 py-4 text-right">
+                        <button onclick="deleteExercise('${name}')" class="text-red-400 hover:text-red-300 p-2">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+            lucide.createIcons();
+        }
+
+        function addExercise() {
+            const name = document.getElementById('new-exercise-name').value.trim();
+            const type = document.getElementById('new-exercise-type').value;
+            const duration = parseInt(document.getElementById('new-exercise-duration').value) || 45;
+            
+            if (!name) {
+                alert('请输入运动名称');
+                return;
+            }
+            if (exerciseMap[name]) {
+                alert('该运动项目已存在');
+                return;
+            }
+
+            exerciseMap[name] = { type, duration };
+            saveExercises();
+            document.getElementById('new-exercise-name').value = '';
+            document.getElementById('new-exercise-duration').value = '';
+            renderExerciseList();
+            populateExerciseDropdown();
+            showSuccess();
+        }
+
+        function deleteExercise(name) {
+            if (confirm(`确定要删除运动项目“${name}”吗？`)) {
+                delete exerciseMap[name];
+                saveExercises();
+                renderExerciseList();
+                populateExerciseDropdown();
+            }
+        }
+
+        function saveExercises() {
+            localStorage.setItem('fitness_exercises', JSON.stringify(exerciseMap));
+        }
+
+        function showSuccess() {
+            const toast = document.getElementById('success-toast');
+            toast.classList.remove('hidden');
+            setTimeout(() => toast.classList.add('hidden'), 2000);
+        }
+
+        document.getElementById('exercise-form').onsubmit = function(e) {
+            e.preventDefault();
+            const intensity = document.getElementById('intensity-value').value;
+            if (!intensity) return alert('请选择运动难度评分');
+
+            const record = {
+                id: Date.now(),
+                date: document.getElementById('date').value,
+                name: document.getElementById('exercise-name').value,
+                type: document.getElementById('exercise-type').value,
+                duration: parseInt(document.getElementById('duration').value),
+                avgHeartRate: parseInt(document.getElementById('avg-heart-rate').value) || null,
+                maxHeartRate: parseInt(document.getElementById('max-heart-rate').value) || null,
+                calories: parseInt(document.getElementById('calories').value),
+                intensity: parseInt(intensity),
+                label: document.getElementById('intensity-label').textContent
+            };
+
+            records.push(record);
+            saveRecords();
+            showSuccess();
+            
+            // Immediate data refresh
+            renderDataTable();
+            updateDashboard();
+            
+            // Auto Sync
+            pushCloudData();
+            
+            this.reset();
+            updateExerciseType();
+            selectIntensity(null);
+            document.getElementById('intensity-label').textContent = '请选择难度';
+            document.getElementById('intensity-label').style.color = 'inherit';
+        };
+
+        function saveRecords() {
+            localStorage.setItem('fitness_records', JSON.stringify(records));
+        }
+
+        function getFilteredRecords() {
+            const startStr = document.getElementById('report-start').value;
+            const endStr = document.getElementById('report-end').value;
+            const start = new Date(startStr || '2026-01-01');
+            const end = new Date(endStr || '2028-12-31');
+            start.setHours(0,0,0,0);
+            end.setHours(23,59,59,999);
+            return { filtered: records.filter(r => { const d = new Date(r.date); return d >= start && d <= end; }), start, end };
+        }
+
+        function updateDashboard() {
+            const { filtered, start, end } = getFilteredRecords();
+            
+            // Update display dates for export header
+            document.getElementById('display-start-date').textContent = document.getElementById('report-start').value || '2026-01-01';
+            document.getElementById('display-end-date').textContent = document.getElementById('report-end').value || '2028-12-31';
+
+            const cardioRecords = filtered.filter(r => r.type === '有氧训练');
+            const strengthRecords = filtered.filter(r => r.type === '力量训练');
+
+            document.getElementById('c1-total-min').textContent = filtered.reduce((a,r)=>a+r.duration,0).toLocaleString();
+            document.getElementById('c1-cardio-min').textContent = cardioRecords.reduce((a,r)=>a+r.duration,0).toLocaleString();
+            document.getElementById('c1-strength-min').textContent = strengthRecords.reduce((a,r)=>a+r.duration,0).toLocaleString();
+
+            updateC2Charts(cardioRecords, strengthRecords);
+            updateC2HeartRate(cardioRecords, strengthRecords);
+            
+            const uniqueDays = new Set(filtered.map(r => r.date)).size;
+            document.getElementById('c3-period-days').textContent = Math.max(1, Math.ceil((end - start) / 86400000));
+            document.getElementById('c3-train-days').textContent = uniqueDays;
+            renderConsistencyDots(start, end, filtered);
+            updateC4Charts(filtered);
+            updateC5Charts(cardioRecords, strengthRecords);
+        }
+
+        function updateC2Charts(cardio, strength) {
+            const metrics = [
+                { id: 'count', cardio: cardio.length, strength: strength.length, unit: '次' },
+                { id: 'dur', cardio: cardio.reduce((a,r)=>a+r.duration,0), strength: strength.reduce((a,r)=>a+r.duration,0), unit: 'min' },
+                { id: 'cal', cardio: cardio.reduce((a,r)=>a+r.calories,0), strength: strength.reduce((a,r)=>a+r.calories,0), unit: 'kcal' }
+            ];
+            metrics.forEach(m => {
+                document.getElementById(`c2-${m.id}-total`).textContent = `${(m.cardio + m.strength).toLocaleString()} ${m.unit}`;
+                const barId = `c2-chart-${m.id}-bar`, pieId = `c2-chart-${m.id}-pie`;
+                if (charts[barId]) charts[barId].destroy();
+                charts[barId] = new Chart(document.getElementById(barId), {
+                    type: 'bar', data: { labels: ['有氧', '力量'], datasets: [{ data: [m.cardio, m.strength], backgroundColor: ['#60a5fa', '#a78bfa'], borderRadius: 8 }] },
+                    options: { 
+                        indexAxis: 'y', 
+                        responsive: true, 
+                        maintainAspectRatio: false, 
+                        plugins: { 
+                            legend: { display: false },
+                            datalabels: {
+                                anchor: 'end',
+                                align: 'right',
+                                formatter: (val) => val.toLocaleString()
+                            }
+                        }, 
+                        scales: { 
+                            x: { display: false, grace: '20%' }, 
+                            y: { grid: { display: false }, ticks: { color: '#94a3b8' } } 
+                        },
+                        layout: { padding: { right: 40 } }
+                    }
+                });
+                if (charts[pieId]) charts[pieId].destroy();
+                charts[pieId] = new Chart(document.getElementById(pieId), {
+                    type: 'pie', data: { labels: ['有氧', '力量'], datasets: [{ data: [m.cardio || 0.001, m.strength || 0.001], backgroundColor: ['#60a5fa', '#a78bfa'], borderWidth: 0 }] },
+                    options: { 
+                        responsive: true, 
+                        maintainAspectRatio: false, 
+                        plugins: { 
+                            legend: { display: false },
+                            datalabels: {
+                                anchor: 'center',
+                                align: 'center',
+                                textAlign: 'center',
+                                formatter: (val, ctx) => {
+                                    const sum = ctx.dataset.data.reduce((a, b) => a + b, 0);
+                                    if (sum <= 0.01) return '';
+                                    const percentage = (val * 100 / sum).toFixed(1) + "%";
+                                    return val.toLocaleString() + "\n" + percentage;
+                                },
+                                color: '#fff',
+                                font: { 
+                                    size: 10,
+                                    weight: 'bold'
+                                },
+                                textShadowColor: 'rgba(0, 0, 0, 0.5)',
+                                textShadowBlur: 4
+                            }
+                        } 
+                    }
+                });
+            });
+        }
+
+        function updateC2HeartRate(cardio, strength) {
+            const calcHR = (recs) => {
+                const avgRecs = recs.filter(r => r.avgHeartRate), maxRecs = recs.filter(r => r.maxHeartRate);
+                return { avg: avgRecs.length ? Math.round(avgRecs.reduce((a,r)=>a+r.avgHeartRate,0)/avgRecs.length) : '--', max: maxRecs.length ? Math.max(...maxRecs.map(r=>r.maxHeartRate)) : '--' };
+            };
+            const cHR = calcHR(cardio), sHR = calcHR(strength);
+            document.getElementById('c2-cardio-avg-hr').textContent = cHR.avg;
+            document.getElementById('c2-cardio-max-hr').textContent = cHR.max;
+            document.getElementById('c2-strength-avg-hr').textContent = sHR.avg;
+            document.getElementById('c2-strength-max-hr').textContent = sHR.max;
+        }
+
+        function updateC4Charts(filtered) {
+            const stats = {}; filtered.forEach(r => { if (!stats[r.name]) stats[r.name] = { count: 0, dur: 0, cal: 0 }; stats[r.name].count++; stats[r.name].dur += r.duration; stats[r.name].cal += r.calories; });
+            
+            // 排序逻辑：力量训练项目在前，有氧训练在后
+            const labels = Object.keys(stats).sort((a, b) => {
+                const dataA = exerciseMap[a] || {};
+                const dataB = exerciseMap[b] || {};
+                const typeA = dataA.type || '其他';
+                const typeB = dataB.type || '其他';
+                const order = { '力量训练': 1, '有氧训练': 2, '其他': 3 };
+                const valA = order[typeA] || 99;
+                const valB = order[typeB] || 99;
+                if (valA !== valB) return valA - valB;
+                return a.localeCompare(b);
+            });
+
+            const cfgs = [{ id: 'c4-chart-count', key: 'count', col: '#ccff00' }, { id: 'c4-chart-dur', key: 'dur', col: '#60a5fa' }, { id: 'c4-chart-cal', key: 'cal', col: '#f87171' }];
+            cfgs.forEach(c => {
+                if (charts[c.id]) charts[c.id].destroy();
+                charts[c.id] = new Chart(document.getElementById(c.id), {
+                    type: 'bar', data: { labels, datasets: [{ data: labels.map(l => stats[l][c.key]), backgroundColor: c.col, borderRadius: 4 }] },
+                    options: { 
+                        indexAxis: 'y', 
+                        responsive: true, 
+                        maintainAspectRatio: false, 
+                        plugins: { 
+                            legend: { display: false },
+                            datalabels: {
+                                anchor: 'end',
+                                align: 'right',
+                                formatter: (val) => val.toLocaleString()
+                            }
+                        }, 
+                        scales: { 
+                            x: { 
+                                grid: { color: '#334155' }, 
+                                ticks: { 
+                                    color: '#94a3b8',
+                                    callback: (val) => val.toLocaleString()
+                                },
+                                grace: '15%'
+                            }, 
+                            y: { grid: { display: false }, ticks: { color: '#94a3b8' } } 
+                        },
+                        layout: { padding: { right: 40 } }
+                    }
+                });
+            });
+        }
+
+        function updateC5Charts(cardioRecords, strengthRecords) {
+            const levels = ['容易', '适中', '较难', '极限'];
+            const renderType = (data, prefix, col) => {
+                const stats = levels.map(lv => { 
+                    const sub = data.filter(r => r.label === lv); 
+                    return { count: sub.length, dur: sub.reduce((a,r)=>a+r.duration,0), cal: sub.reduce((a,r)=>a+r.calories,0) }; 
+                });
+                const cfgs = [
+                    { id: `${prefix}-chart-count`, key: 'count' }, 
+                    { id: `${prefix}-chart-dur`, key: 'dur' }, 
+                    { id: `${prefix}-chart-cal`, key: 'cal' }
+                ];
+                cfgs.forEach(c => {
+                    const fullId = `c5-${c.id}`;
+                    if (charts[fullId]) charts[fullId].destroy();
+                    charts[fullId] = new Chart(document.getElementById(fullId), {
+                        type: 'bar', 
+                        data: { labels: levels, datasets: [{ data: stats.map(s => s[c.key]), backgroundColor: col, borderRadius: 6 }] },
+                        options: { 
+                            responsive: true, 
+                            maintainAspectRatio: false, 
+                            plugins: { 
+                                legend: { display: false },
+                                datalabels: {
+                                    anchor: 'end',
+                                    align: 'top',
+                                    formatter: (val) => val.toLocaleString(),
+                                    font: { size: 9 }
+                                }
+                            }, 
+                            scales: { 
+                                x: { grid: { display: false }, ticks: { color: '#94a3b8', font: { size: 10 } } }, 
+                                y: { 
+                                    grid: { color: '#334155' }, 
+                                    ticks: { 
+                                        color: '#94a3b8', 
+                                        font: { size: 10 },
+                                        callback: (val) => val.toLocaleString()
+                                    },
+                                    grace: '15%'
+                                } 
+                            } 
+                        }
+                    });
+                });
+            };
+
+            renderType(cardioRecords, 'cardio', '#60a5fa');
+            renderType(strengthRecords, 'strength', '#a78bfa');
+        }
+
+        function renderConsistencyDots(start, end, filtered) {
+            const container = document.getElementById('consistency-dots'); container.innerHTML = '';
+            const dayMap = new Set(filtered.map(r => r.date));
+            const curr = new Date(start);
+            while (curr <= end) {
+                const dStr = curr.toISOString().split('T')[0], dot = document.createElement('div');
+                dot.className = 'w-3 h-3 rounded-full transition-all';
+                if (dayMap.has(dStr)) { dot.classList.add('bg-neon'); dot.style.boxShadow = '0 0 8px rgba(204, 255, 0, 0.4)'; } else dot.classList.add('border', 'border-slate-800');
+                dot.title = dStr; container.appendChild(dot); curr.setDate(curr.getDate() + 1);
+            }
+        }
+
+        function renderDataTable() {
+            const tbody = document.getElementById('data-table-body');
+            const search = document.getElementById('data-search').value.toLowerCase();
+            tbody.innerHTML = '';
+            records.filter(r => r.name.toLowerCase().includes(search)).sort((a,b) => new Date(b.date) - new Date(a.date)).forEach(r => {
+                const tr = document.createElement('tr'); tr.className = 'border-b border-slate-800 hover:bg-slate-800/50 transition-colors';
+                const intensityColor = INTENSITY_CONFIG.find(c => r.intensity >= c.range[0] && r.intensity <= c.range[1]).color;
+                tr.innerHTML = `<td class="px-4 py-4 mono text-xs">${r.date}</td><td class="px-4 py-4 font-bold">${r.name}</td><td class="px-4 py-4 text-slate-400 text-xs">${r.type}</td><td class="px-4 py-4 mono">${r.duration}min</td><td class="px-4 py-4 mono text-xs">${r.avgHeartRate ? `Avg: ${r.avgHeartRate}<br>` : ''}${r.maxHeartRate ? `Max: ${r.maxHeartRate}` : '-'}</td><td class="px-4 py-4 mono">${r.calories}kcal</td><td class="px-4 py-4"><span class="px-2 py-0.5 rounded text-[10px] font-bold text-white" style="background-color: ${intensityColor}">${r.label} (${r.intensity})</span></td><td class="px-4 py-4 text-center"><div class="flex justify-center gap-3"><button onclick="editRecord(${r.id})" class="text-blue-400 hover:text-blue-300"><i data-lucide="edit-2" class="w-4 h-4"></i></button><button onclick="deleteRecord(${r.id})" class="text-red-400 hover:text-red-300"><i data-lucide="trash-2" class="w-4 h-4"></i></button></div></td>`;
+                tbody.appendChild(tr);
+            });
+            lucide.createIcons();
+        }
+
+        function deleteRecord(id) { if (confirm('确定要删除这条记录吗？')) { records = records.filter(r => r.id !== id); saveRecords(); renderDataTable(); pushCloudData(); } }
+
+        function editRecord(id) {
+            const r = records.find(r => r.id === id), container = document.getElementById('edit-form-container');
+            container.innerHTML = `
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">日期</label>
+                        <input type="date" id="edit-date" value="${r.date}" min="2026-01-01" max="2028-12-31" class="w-full bg-slate-800 border border-slate-700 rounded p-2">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">运动名称</label>
+                        <select id="edit-name" class="w-full bg-slate-800 border border-slate-700 rounded p-2">
+                            ${Object.keys(exerciseMap).map(n => `<option value="${n}" ${n === r.name ? 'selected' : ''}>${n}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">时长 (min)</label>
+                        <input type="number" id="edit-duration" value="${r.duration}" class="w-full bg-slate-800 border border-slate-700 rounded p-2">
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-xs text-slate-400 mb-1">平均心率</label>
+                            <input type="number" id="edit-avg-heart" value="${r.avgHeartRate || ''}" class="w-full bg-slate-800 border border-slate-700 rounded p-2 text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs text-slate-400 mb-1">最高心率</label>
+                            <input type="number" id="edit-max-heart" value="${r.maxHeartRate || ''}" class="w-full bg-slate-800 border border-slate-700 rounded p-2 text-sm">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">消耗 (kcal)</label>
+                        <input type="number" id="edit-calories" value="${r.calories}" class="w-full bg-slate-800 border border-slate-700 rounded p-2">
+                    </div>
+                    <button onclick="saveEdit(${id})" class="w-full bg-neon text-black font-bold py-2 rounded mt-4">更新记录</button>
+                </div>`;
+            document.getElementById('edit-modal').classList.remove('hidden');
+        }
+
+        function closeEditModal() { document.getElementById('edit-modal').classList.add('hidden'); }
+
+        function saveEdit(id) {
+            const idx = records.findIndex(r => r.id === id), name = document.getElementById('edit-name').value;
+            const data = exerciseMap[name] || {};
+            records[idx] = { ...records[idx], date: document.getElementById('edit-date').value, name, type: data.type || '其他', duration: parseInt(document.getElementById('edit-duration').value), avgHeartRate: parseInt(document.getElementById('edit-avg-heart').value) || null, maxHeartRate: parseInt(document.getElementById('edit-max-heart').value) || null, calories: parseInt(document.getElementById('edit-calories').value) };
+            saveRecords(); closeEditModal(); renderDataTable(); updateDashboard(); pushCloudData();
+        }
+
+        async function exportDashboard() {
+            const el = document.getElementById('dashboard-content'), btn = event.currentTarget;
+            btn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> 生成中...'; lucide.createIcons();
+            
+            // Temporary styles for export to ensure layout stability
+            const originalStyle = el.style.width;
+            el.style.width = '1200px'; // Lock width during export
+            
+            try {
+                const canvas = await html2canvas(el, { 
+                    backgroundColor: '#0f172a', 
+                    scale: 2, 
+                    logging: false,
+                    useCORS: true,
+                    allowTaint: true,
+                    onclone: (doc) => {
+                        // Ensure cloned document has explicit font rendering
+                        const cloneEl = doc.getElementById('dashboard-content');
+                        cloneEl.style.width = '1200px';
+                    }
+                });
+                const link = document.createElement('a');
+                link.download = `健身报表_${new Date().toISOString().split('T')[0]}.png`;
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+            } catch (err) {
+                console.error(err);
+                alert('导出失败');
+            } finally {
+                el.style.width = originalStyle;
+                btn.innerHTML = '<i data-lucide="share-2" class="w-4 h-4"></i> 导出报告图片';
+                lucide.createIcons();
+            }
+        }
+
+        function exportToExcel() {
+            if (records.length === 0) return alert('没有可导出的数据');
+            const headers = ['日期', '运动名称', '运动类型', '运动时长(min)', '平均心率(BPM)', '最高心率(BPM)', '运动消耗(kcal)', '难度评分', '评价'];
+            const rows = records.map(r => [r.date, r.name, r.type, r.duration, r.avgHeartRate || '', r.maxHeartRate || '', r.calories, r.intensity, r.label]);
+            let csv = "data:text/csv;charset=utf-8,\uFEFF" + headers.join(",") + "\n" + rows.map(r => r.join(",")).join("\n");
+            const link = document.createElement("a"); link.setAttribute("href", encodeURI(csv)); link.setAttribute("download", `健身记录汇总_${new Date().toISOString().split('T')[0]}.csv`); document.body.appendChild(link); link.click(); document.body.removeChild(link);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
